@@ -147,6 +147,83 @@ let waterDirSign=1;
 let lilyStanding=null, lilyDecayT0=0;
 const LILY_S=2.2;
 
+// ─── Shared geometry / material pool ───────────────────────
+// All entries here are NEVER disposed — reused by every mesh
+const G={
+  carBody:    new THREE.BoxGeometry(1.14,.38,.65),
+  carRoof:    new THREE.BoxGeometry(.68,.28,.58),
+  carWinF:    new THREE.BoxGeometry(.04,.26,.55),
+  carWinR:    new THREE.BoxGeometry(.04,.22,.50),
+  carWheel:   new THREE.CylinderGeometry(.13,.13,.10,8),
+  busBody:    new THREE.BoxGeometry(2.4,.72,.80),
+  busRoof:    new THREE.BoxGeometry(2.36,.10,.76),
+  busWin:     new THREE.BoxGeometry(.46,.26,.04),
+  busWinF:    new THREE.BoxGeometry(.04,.34,.60),
+  busWinR:    new THREE.BoxGeometry(.04,.28,.54),
+  busSign:    new THREE.BoxGeometry(.04,.14,.50),
+  busWheel:   new THREE.CylinderGeometry(.16,.16,.14,8),
+  treeTrunk:  new THREE.CylinderGeometry(.10,.14,.55,7),
+  treeCrown:  new THREE.DodecahedronGeometry(.44,0),
+  logRing:    new THREE.CylinderGeometry(.31,.31,.05,10),
+  lilyPad:    new THREE.CylinderGeometry(.54,.54,.05,14),
+  lilyNotch:  new THREE.BoxGeometry(.18,.08,.22),
+  lilyVein:   new THREE.BoxGeometry(.44,.03,.04),
+  lilyFlower: new THREE.DodecahedronGeometry(.14,0),
+  roadDash:   new THREE.BoxGeometry(.38,.02,.10),
+  gridV:      new THREE.BoxGeometry(.03,.01,LW),
+  gridH:      new THREE.BoxGeometry(TW*(HGRID*2+1),.01,.03),
+  railTie:    new THREE.BoxGeometry(.28,.07,1.5),
+  railTrack:  new THREE.BoxGeometry(TW*(HGRID*2+1),.08,.12),
+  playerBody: new THREE.BoxGeometry(.52,.56,.48),
+  playerHead: new THREE.BoxGeometry(.42,.38,.40),
+  playerEye:  new THREE.BoxGeometry(.07,.07,.06),
+  playerBeak: new THREE.BoxGeometry(.14,.10,.14),
+  playerFoot: new THREE.BoxGeometry(.12,.06,.22),
+  shadow:     new THREE.CircleGeometry(.28,16),
+};
+const M={
+  carWheel:   new THREE.MeshLambertMaterial({color:0x212121}),
+  carGlass:   new THREE.MeshLambertMaterial({color:0xb3e5fc,transparent:true,opacity:.85}),
+  busGlass:   new THREE.MeshLambertMaterial({color:0xb3e5fc,transparent:true,opacity:.82,side:THREE.DoubleSide}),
+  busSign:    new THREE.MeshLambertMaterial({color:0x1a237e}),
+  treeTrunk:  new THREE.MeshLambertMaterial({color:0x5d4037}),
+  treeCrown:  new THREE.MeshLambertMaterial({color:0x2e7d32}),
+  logBody:    new THREE.MeshLambertMaterial({color:0x8d6e63}),
+  logRing:    new THREE.MeshLambertMaterial({color:0x6d4c41}),
+  lilyNotch:  new THREE.MeshLambertMaterial({color:0x1565c0}),
+  lilyVein:   new THREE.MeshLambertMaterial({color:0x2e7d32}),
+  roadDash:   new THREE.MeshLambertMaterial({color:0xffeb3b}),
+  railTie:    new THREE.MeshLambertMaterial({color:0x3e2723}),
+  railTrack:  new THREE.MeshLambertMaterial({color:0xbdbdbd}),
+  grassEven:  new THREE.MeshLambertMaterial({color:0x4caf50}),
+  grassOdd:   new THREE.MeshLambertMaterial({color:0x388e3c}),
+  road:       new THREE.MeshLambertMaterial({color:0x546e7a}),
+  water:      new THREE.MeshLambertMaterial({color:0x1565c0,transparent:true,opacity:.9}),
+  rail:       new THREE.MeshLambertMaterial({color:0x4a3728}),
+  waterShim:  new THREE.MeshLambertMaterial({color:0x42a5f5,transparent:true,opacity:.28}),
+  player:     new THREE.MeshLambertMaterial({color:0xfff176}),
+  playerEye:  new THREE.MeshLambertMaterial({color:0x1a1a1a}),
+  playerBeak: new THREE.MeshLambertMaterial({color:0xff8f00}),
+  playerShad: new THREE.MeshLambertMaterial({color:0x000000,transparent:true,opacity:.18}),
+  akPost:     new THREE.MeshLambertMaterial({color:0x888888}),
+  akCross:    new THREE.MeshLambertMaterial({color:0xf5f5f0,side:THREE.DoubleSide}),
+  akBlack:    new THREE.MeshLambertMaterial({color:0x111111,side:THREE.DoubleSide}),
+  akRing:     new THREE.MeshLambertMaterial({color:0x1a1a1a}),
+};
+// Shared geo/mat sets for fast lookup during dispose
+const SHARED_GEOS=new Set(Object.values(G));
+const SHARED_MATS=new Set(Object.values(M));
+
+// Dispose all non-shared geometries and materials in a Group
+function disposeGroup(obj){
+  obj.traverse(child=>{
+    if(!child.isMesh) return;
+    if(child.geometry && !SHARED_GEOS.has(child.geometry)) child.geometry.dispose();
+    const mats=Array.isArray(child.material)?child.material:[child.material];
+    mats.forEach(m=>{ if(m && !SHARED_MATS.has(m)) m.dispose(); });
+  });
+}
+
 // ═══════════════════════ INIT ════════════════════════════
 function init(){
   renderer=new THREE.WebGLRenderer({canvas:document.getElementById('canvas'),antialias:true});
@@ -220,10 +297,10 @@ function previewScene(){
 // ═══════════════════════ SCENE HELPERS ═══════════════════
 function clearScene(){
   lanes.forEach(ln=>{
-    ln.objects.forEach(o=>scene.remove(o.mesh));
-    if(ln.trainMesh) scene.remove(ln.trainMesh);
-    if(ln.signGroup) scene.remove(ln.signGroup);
-    scene.remove(ln.group);
+    ln.objects.forEach(o=>{ disposeGroup(o.mesh); scene.remove(o.mesh); });
+    if(ln.trainMesh){ disposeGroup(ln.trainMesh); scene.remove(ln.trainMesh); }
+    if(ln.signGroup){ disposeGroup(ln.signGroup); scene.remove(ln.signGroup); }
+    disposeGroup(ln.group); scene.remove(ln.group);
   });
   lanes=[];
   while(scene.children.length) scene.remove(scene.children[0]);
@@ -232,8 +309,9 @@ function addLights(){
   scene.add(new THREE.AmbientLight(0xffffff,.62));
   const sun=new THREE.DirectionalLight(0xfffde7,1.1);
   sun.position.set(8,20,10); sun.castShadow=true;
-  sun.shadow.mapSize.set(2048,2048);
-  const sc=sun.shadow.camera; sc.left=sc.bottom=-32; sc.right=sc.top=32;
+  sun.shadow.mapSize.set(1024,1024);
+  renderer.shadowMap.type=THREE.PCFShadowMap;
+  const sc=sun.shadow.camera; sc.left=sc.bottom=-20; sc.right=sc.top=20;
   scene.add(sun);
 }
 
@@ -276,37 +354,33 @@ function buildLane(row){
   // ground slab
   const gh=type==='water'?.12:.30;
   const gy=type==='water'?-.06:-.15;
-  const gc= type==='road'?0x546e7a : type==='water'?0x1565c0 : type==='rail'?0x4a3728 : row%2===0?0x4caf50:0x388e3c;
-  const slabMat=new THREE.MeshLambertMaterial(type==='water'?{color:gc,transparent:true,opacity:.9}:{color:gc});
-  const slab=new THREE.Mesh(new THREE.BoxGeometry(TW*(HGRID*2+1),gh,LW),slabMat);
+  const slabMat=type==='water'?M.water:type==='road'?M.road:type==='rail'?M.rail:row%2===0?M.grassEven:M.grassOdd;
+  const slabGeo=new THREE.BoxGeometry(TW*(HGRID*2+1),gh,LW); // unique size, will dispose
+  const slab=new THREE.Mesh(slabGeo,slabMat);
   slab.receiveShadow=true; slab.position.y=gy; group.add(slab);
 
   // road dashes
   if(type==='road'){
-    const dm=new THREE.MeshLambertMaterial({color:0xffeb3b});
     for(let c=-HGRID;c<=HGRID;c++){
-      const d=new THREE.Mesh(new THREE.BoxGeometry(.38,.02,.10),dm);
+      const d=new THREE.Mesh(G.roadDash,M.roadDash);
       d.position.set(c*TW,.01,0); group.add(d);
     }
   }
   // water shimmer
   if(type==='water'){
-    const sm=new THREE.MeshLambertMaterial({color:0x42a5f5,transparent:true,opacity:.28});
     for(let i=0;i<4;i++){
-      const s=new THREE.Mesh(new THREE.BoxGeometry(TW*(HGRID*2+1)*(.04+Math.random()*.04),.02,.05),sm);
+      const s=new THREE.Mesh(new THREE.BoxGeometry(TW*(HGRID*2+1)*(.04+Math.random()*.04),.02,.05),M.waterShim);
       s.position.set(Math.random()*6-3,.02,(Math.random()-.5)*LW*.6); group.add(s);
     }
   }
   // rail track
   if(type==='rail'){
-    const tieM=new THREE.MeshLambertMaterial({color:0x3e2723});
     for(let c=-HGRID-1;c<=HGRID+2;c++){
-      const tie=new THREE.Mesh(new THREE.BoxGeometry(.28,.07,1.5),tieM);
+      const tie=new THREE.Mesh(G.railTie,M.railTie);
       tie.position.set(c*TW*.55,.03,0); group.add(tie);
     }
-    const railM=new THREE.MeshLambertMaterial({color:0xbdbdbd});
     [-.44,.44].forEach(z=>{
-      const rail=new THREE.Mesh(new THREE.BoxGeometry(TW*(HGRID*2+1),.08,.12),railM);
+      const rail=new THREE.Mesh(G.railTrack,M.railTrack);
       rail.position.set(0,.08,z); group.add(rail);
     });
   }
@@ -314,14 +388,15 @@ function buildLane(row){
   scene.add(group);
 
   // faint grid lines
+  // grid lines — shared geo, per-lane material (opacity varies)
   const op=type==='water'?.06:type==='rail'?.04:.09;
   const lm=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:op});
   for(let c=-HGRID;c<=HGRID+1;c++){
-    const b=new THREE.Mesh(new THREE.BoxGeometry(.03,.01,LW),lm);
+    const b=new THREE.Mesh(G.gridV,lm);
     b.position.set((c-.5)*TW,.02,0); group.add(b);
   }
   [-.5,.5].forEach(z=>{
-    const b=new THREE.Mesh(new THREE.BoxGeometry(TW*(HGRID*2+1),.01,.03),lm);
+    const b=new THREE.Mesh(G.gridH,lm);
     b.position.set(0,.02,z*LW); group.add(b);
   });
 
@@ -349,12 +424,10 @@ function buildLane(row){
 // ─── tree ──────────────────────────────────────────────
 function makeTree(){
   const g=new THREE.Group();
-  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.10,.14,.55,7),
-    new THREE.MeshLambertMaterial({color:0x5d4037}));
-  trunk.position.y=.28; trunk.castShadow=true; g.add(trunk);
-  const crown=new THREE.Mesh(new THREE.DodecahedronGeometry(.44,0),
-    new THREE.MeshLambertMaterial({color:0x2e7d32}));
-  crown.position.y=.85; crown.castShadow=true; g.add(crown);
+  const trunk=new THREE.Mesh(G.treeTrunk,M.treeTrunk);
+  trunk.position.y=.28; g.add(trunk);
+  const crown=new THREE.Mesh(G.treeCrown,M.treeCrown);
+  crown.position.y=.85; g.add(crown);
   return g;
 }
 
@@ -382,59 +455,39 @@ function spawnCars(ln){
 
 function makeCar(color){
   const g=new THREE.Group();
-  const m=new THREE.MeshLambertMaterial({color});
-  const body=new THREE.Mesh(new THREE.BoxGeometry(1.14,.38,.65),m);
+  const m=new THREE.MeshLambertMaterial({color}); // per-car color
+  const body=new THREE.Mesh(G.carBody,m);
   body.castShadow=true; g.add(body);
-  const roof=new THREE.Mesh(new THREE.BoxGeometry(.68,.28,.58),m);
-  roof.position.set(-.05,.33,0); roof.castShadow=true; g.add(roof);
-  // windscreen on roof front face, rear glass on roof back face
-  const wglass=new THREE.MeshLambertMaterial({color:0xb3e5fc,transparent:true,opacity:.85});
-  // front: on roof's front face (x = -0.05 + 0.34 = +0.29)
-  const wf=new THREE.Mesh(new THREE.BoxGeometry(.04,.26,.55),wglass);
+  const roof=new THREE.Mesh(G.carRoof,m);
+  roof.position.set(-.05,.33,0); g.add(roof);
+  const wf=new THREE.Mesh(G.carWinF,M.carGlass);
   wf.position.set(.31,.33,0); g.add(wf);
-  // rear: on roof's back face (x = -0.05 - 0.34 = -0.39)
-  const wb=new THREE.Mesh(new THREE.BoxGeometry(.04,.22,.50),wglass);
+  const wb=new THREE.Mesh(G.carWinR,M.carGlass);
   wb.position.set(-.41,.33,0); g.add(wb);
-  const wm=new THREE.MeshLambertMaterial({color:0x212121});
-  const wg=new THREE.CylinderGeometry(.13,.13,.10,8);
   [[-.35,-.19,.37],[.35,-.19,.37],[-.35,-.19,-.37],[.35,-.19,-.37]].forEach(([x,y,z])=>{
-    const w=new THREE.Mesh(wg,wm); w.rotation.x=Math.PI/2; w.position.set(x,y,z); g.add(w);
+    const w=new THREE.Mesh(G.carWheel,M.carWheel); w.rotation.x=Math.PI/2; w.position.set(x,y,z); g.add(w);
   });
   return g;
 }
 
 function makeBus(color){
   const g=new THREE.Group();
-  const m=new THREE.MeshLambertMaterial({color});
-  // main body
-  const body=new THREE.Mesh(new THREE.BoxGeometry(2.4,.72,.80),m);
+  const m=new THREE.MeshLambertMaterial({color}); // per-bus color
+  const body=new THREE.Mesh(G.busBody,m);
   body.castShadow=true; body.position.y=.04; g.add(body);
-  // roof trim
-  const roof=new THREE.Mesh(new THREE.BoxGeometry(2.36,.10,.76),m);
+  const roof=new THREE.Mesh(G.busRoof,m);
   roof.position.set(0,.40,0); g.add(roof);
-  // windows — BOTH sides (front face z=+0.41 and back face z=-0.41)
-  const wglass=new THREE.MeshLambertMaterial({color:0xb3e5fc,transparent:true,opacity:.82,side:THREE.DoubleSide});
   [-.68,-.16,.36].forEach(wx=>{
     [.41,-.41].forEach(wz=>{
-      const win=new THREE.Mesh(new THREE.BoxGeometry(.46,.26,.04),wglass);
+      const win=new THREE.Mesh(G.busWin,M.busGlass);
       win.position.set(wx,.18,wz); g.add(win);
     });
   });
-  // front windscreen (positive X face = direction of travel when speed>0)
-  const ws=new THREE.Mesh(new THREE.BoxGeometry(.04,.34,.60),wglass);
-  ws.position.set(1.21,.18,0); g.add(ws);
-  // rear window
-  const wr=new THREE.Mesh(new THREE.BoxGeometry(.04,.28,.54),wglass);
-  wr.position.set(-1.21,.18,0); g.add(wr);
-  // destination sign on front
-  const dsm=new THREE.MeshLambertMaterial({color:0x1a237e});
-  const ds=new THREE.Mesh(new THREE.BoxGeometry(.04,.14,.50),dsm);
-  ds.position.set(1.22,.34,0); g.add(ds);
-  // wheels
-  const whl=new THREE.MeshLambertMaterial({color:0x212121});
-  const wg=new THREE.CylinderGeometry(.16,.16,.14,8);
+  const ws=new THREE.Mesh(G.busWinF,M.busGlass); ws.position.set(1.21,.18,0); g.add(ws);
+  const wr=new THREE.Mesh(G.busWinR,M.busGlass); wr.position.set(-1.21,.18,0); g.add(wr);
+  const ds=new THREE.Mesh(G.busSign,M.busSign); ds.position.set(1.22,.34,0); g.add(ds);
   [[-.75,-.29,.42],[.75,-.29,.42],[-.75,-.29,-.42],[.75,-.29,-.42]].forEach(([x,y,z])=>{
-    const w=new THREE.Mesh(wg,whl); w.rotation.x=Math.PI/2; w.position.set(x,y,z); g.add(w);
+    const w=new THREE.Mesh(G.busWheel,M.carWheel); w.rotation.x=Math.PI/2; w.position.set(x,y,z); g.add(w);
   });
   return g;
 }
@@ -459,12 +512,11 @@ function spawnLogs(ln){
 
 function makeLog(len){
   const g=new THREE.Group();
-  const body=new THREE.Mesh(new THREE.CylinderGeometry(.31,.34,len,10),
-    new THREE.MeshLambertMaterial({color:0x8d6e63}));
+  // body geo is unique (len varies) — will be disposed when lane pruned
+  const body=new THREE.Mesh(new THREE.CylinderGeometry(.31,.34,len,10),M.logBody);
   body.rotation.z=Math.PI/2; body.castShadow=true; g.add(body);
-  const rm=new THREE.MeshLambertMaterial({color:0x6d4c41});
   [-len/2,-len*.2,len*.2,len/2].forEach(x=>{
-    const c=new THREE.Mesh(new THREE.CylinderGeometry(.31,.31,.05,10),rm);
+    const c=new THREE.Mesh(G.logRing,M.logRing);
     c.rotation.z=Math.PI/2; c.position.x=x; g.add(c);
   });
   return g;
@@ -486,16 +538,15 @@ function spawnLilies(ln){
 
 function makeLily(){
   const g=new THREE.Group();
+  // padMat is per-instance: decay animation changes its color
   const padMat=new THREE.MeshLambertMaterial({color:0x388e3c});
-  const pad=new THREE.Mesh(new THREE.CylinderGeometry(.54,.54,.05,14),padMat);
+  const pad=new THREE.Mesh(G.lilyPad,padMat);
   g.add(pad);
-  g._padMat=padMat;  // expose for decay color animation
-  const notch=new THREE.Mesh(new THREE.BoxGeometry(.18,.08,.22),
-    new THREE.MeshLambertMaterial({color:0x1565c0}));
+  g._padMat=padMat;
+  const notch=new THREE.Mesh(G.lilyNotch,M.lilyNotch);
   notch.position.set(.46,0,0); g.add(notch);
-  const vm=new THREE.MeshLambertMaterial({color:0x2e7d32});
   [0,60,120,180,240,300].forEach(deg=>{
-    const v=new THREE.Mesh(new THREE.BoxGeometry(.44,.03,.04),vm);
+    const v=new THREE.Mesh(G.lilyVein,M.lilyVein);
     v.rotation.y=deg*Math.PI/180; v.position.y=.03; g.add(v);
   });
   const fc=Math.random()<.5?0xffffff:0xf48fb1;
@@ -508,26 +559,19 @@ function makeLily(){
 // ─── player ────────────────────────────────────────────
 function makePlayer(){
   const g=new THREE.Group();
-  const bm=new THREE.MeshLambertMaterial({color:0xfff176});
-  const body=new THREE.Mesh(new THREE.BoxGeometry(.52,.56,.48),bm);
+  const body=new THREE.Mesh(G.playerBody,M.player);
   body.castShadow=true; body.position.y=.28; g.add(body);
-  const head=new THREE.Mesh(new THREE.BoxGeometry(.42,.38,.40),bm);
-  head.castShadow=true; head.position.y=.73; g.add(head);
-  const em=new THREE.MeshLambertMaterial({color:0x1a1a1a});
+  const head=new THREE.Mesh(G.playerHead,M.player);
+  head.position.y=.73; g.add(head);
   [[.16,.79,.21],[-.16,.79,.21]].forEach(([x,y,z])=>{
-    const e=new THREE.Mesh(new THREE.BoxGeometry(.07,.07,.06),em);
-    e.position.set(x,y,z); g.add(e);
+    const e=new THREE.Mesh(G.playerEye,M.playerEye); e.position.set(x,y,z); g.add(e);
   });
-  const beak=new THREE.Mesh(new THREE.BoxGeometry(.14,.10,.14),
-    new THREE.MeshLambertMaterial({color:0xff8f00}));
+  const beak=new THREE.Mesh(G.playerBeak,M.playerBeak);
   beak.position.set(0,.72,.27); g.add(beak);
-  const fm=new THREE.MeshLambertMaterial({color:0xff8f00});
   [[-.14,0,.10],[.14,0,.10]].forEach(([x,y,z])=>{
-    const f=new THREE.Mesh(new THREE.BoxGeometry(.12,.06,.22),fm);
-    f.position.set(x,y,z); g.add(f);
+    const f=new THREE.Mesh(G.playerFoot,M.playerBeak); f.position.set(x,y,z); g.add(f);
   });
-  const sh=new THREE.Mesh(new THREE.CircleGeometry(.28,16),
-    new THREE.MeshLambertMaterial({color:0x000000,transparent:true,opacity:.18}));
+  const sh=new THREE.Mesh(G.shadow,M.playerShad);
   sh.rotation.x=-Math.PI/2; sh.position.y=.01; g.add(sh);
   return g;
 }
@@ -568,7 +612,7 @@ function makeAndreaskreuz(){
   const g=new THREE.Group();
 
   // ── post: thin, correct scale vs player (~0.9u tall) ──
-  const postM=new THREE.MeshLambertMaterial({color:0x888888});
+  const postM=M.akPost;
   const post=new THREE.Mesh(new THREE.CylinderGeometry(.045,.055,1.1,8),postM);
   post.position.y=.55; g.add(post);
   const foot=new THREE.Mesh(new THREE.BoxGeometry(.18,.05,.18),postM);
@@ -576,8 +620,8 @@ function makeAndreaskreuz(){
 
   // ── X-cross: two white bars, German rail style ──
   // bars sit in the XY-plane so they face BOTH +Z and -Z (player sees them head-on)
-  const crossM=new THREE.MeshLambertMaterial({color:0xf5f5f0,side:THREE.DoubleSide});
-  const blackM=new THREE.MeshLambertMaterial({color:0x111111,side:THREE.DoubleSide});
+  const crossM=M.akCross;
+  const blackM=M.akBlack;
   // each bar: length 0.76, height 0.10, thin in Z
   const bl=0.76, bh=0.10, bd=0.08;
   const barGeo=new THREE.BoxGeometry(bl,bh,bd);
@@ -601,7 +645,7 @@ function makeAndreaskreuz(){
   const matR=new THREE.MeshStandardMaterial({color:0x660000,emissive:new THREE.Color(0,0,0),roughness:.4,metalness:.1});
 
   // black housing
-  const ringM=new THREE.MeshLambertMaterial({color:0x1a1a1a});
+  const ringM=M.akRing;
   const hGeo=new THREE.CylinderGeometry(.10,.10,.09,10);
   const hL=new THREE.Mesh(hGeo,ringM); hL.rotation.x=Math.PI/2; hL.position.set(-tipX,tipY,0); g.add(hL);
   const hR=new THREE.Mesh(hGeo,ringM); hR.rotation.x=Math.PI/2; hR.position.set( tipX,tipY,0); g.add(hR);
@@ -831,10 +875,10 @@ function frame(){
     while(pRow+VF>maxBuiltRow) buildLane(maxBuiltRow+1);
     lanes=lanes.filter(ln=>{
       if(ln.row<pRow-VB){
-        ln.objects.forEach(o=>scene.remove(o.mesh));
-        if(ln.trainMesh){ scene.remove(ln.trainMesh); ln.trainMesh=null; }
-        if(ln.signGroup)  scene.remove(ln.signGroup);
-        scene.remove(ln.group);
+        ln.objects.forEach(o=>{ disposeGroup(o.mesh); scene.remove(o.mesh); });
+        if(ln.trainMesh){ disposeGroup(ln.trainMesh); scene.remove(ln.trainMesh); ln.trainMesh=null; }
+        if(ln.signGroup){ disposeGroup(ln.signGroup); scene.remove(ln.signGroup); }
+        disposeGroup(ln.group); scene.remove(ln.group);
         return false;
       }
       return true;
